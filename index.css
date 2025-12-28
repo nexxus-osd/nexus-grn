@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+/* Global Styles */
+
+/* Ocultar scrollbar para Chrome, Safari y Opera */
+*::-webkit-scrollbar {
+  display: none;
+}
+/* Ocultar scrollbar para IE, Edge y Firefox */
+* {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
+}
+
+@keyframes shimmer {
+  0% { background-position: -468px 0; }
+  100% { background-position: 468px 0; }
+}
+
+.animate-shimmer {
+  animation: shimmer 1.5s infinite linear;
+  background: linear-gradient(to right, #f8fafc 8%, #f1f5f9 18%, #f8fafc 33%);
+  background-size: 800px 104px;
+}
+
+@keyframes glow-pulse {
+  0%, 100% { opacity: 1; filter: brightness(1); }
+  50% { opacity: 0.8; filter: brightness(1.2); }
+}
+
+.animate-glow {
+  animation: glow-pulse 2s infinite ease-in-out;
+}

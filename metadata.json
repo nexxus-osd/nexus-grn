@@ -1,0 +1,7 @@
+{
+  "name": "Nexus PM & Asset Manager",
+  "description": "A high-fidelity Project Management and Digital Asset creation system integrating workflows from Notion, ClickUp, and Plane.so, enhanced with Gemini AI architecture.",
+  "requestFramePermissions": [
+    "microphone"
+  ]
+}
