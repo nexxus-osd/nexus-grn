@@ -2,7 +2,7 @@
 import { supabase } from './supabaseClient';
 import { 
   Workspace, Project, Task, FinanceRecord, AccountRecord, 
-  InventoryItem, AppRecord, Agent, SoftTechProject, WebsiteRecord, DocItem 
+  InventoryItem, AppRecord, Agent, SoftTechProject, WebsiteRecord, DocItem, IADirectoryItem 
 } from '../types';
 
 // --- WORKSPACES ---
@@ -628,5 +628,59 @@ export const updateSoftTechProject = async (id: string, updates: Partial<SoftTec
 
 export const deleteSoftTechProject = async (id: string) => {
   const { error } = await supabase.from('soft_tech_projects').delete().eq('id', id);
+  if (error) throw error;
+};
+
+// --- IA DIRECTORY ---
+export const fetchIADirectoryItems = async (workspaceId: string) => {
+  const raw = await fetchModuleData('ia_directory_items', workspaceId);
+  return raw.map((i: any) => ({
+    ...i,
+    workspaceId: i.workspace_id,
+    isFavorite: i.is_favorite,
+    lastUsed: i.last_used
+  })) as IADirectoryItem[];
+};
+
+export const createIADirectoryItem = async (item: Omit<IADirectoryItem, 'id'>) => {
+  const dbItem = {
+    workspace_id: item.workspaceId,
+    name: item.name,
+    url: item.url,
+    description: item.description,
+    category: item.category,
+    tags: item.tags,
+    icon: item.icon,
+    is_favorite: item.isFavorite,
+    last_used: item.lastUsed
+  };
+  const { data, error } = await supabase.from('ia_directory_items').insert(dbItem).select().single();
+  if (error) throw error;
+  return { 
+    ...data, 
+    workspaceId: data.workspace_id, 
+    isFavorite: data.is_favorite, 
+    lastUsed: data.last_used 
+  } as IADirectoryItem;
+};
+
+export const updateIADirectoryItem = async (id: string, updates: Partial<IADirectoryItem>) => {
+  const dbUpdates: any = { ...updates };
+  if(updates.workspaceId) { dbUpdates.workspace_id = updates.workspaceId; delete dbUpdates.workspaceId; }
+  if(updates.isFavorite !== undefined) { dbUpdates.is_favorite = updates.isFavorite; delete dbUpdates.isFavorite; }
+  if(updates.lastUsed) { dbUpdates.last_used = updates.lastUsed; delete dbUpdates.lastUsed; }
+
+  const { data, error } = await supabase.from('ia_directory_items').update(dbUpdates).eq('id', id).select().single();
+  if (error) throw error;
+  return { 
+    ...data, 
+    workspaceId: data.workspace_id, 
+    isFavorite: data.is_favorite, 
+    lastUsed: data.last_used 
+  } as IADirectoryItem;
+};
+
+export const deleteIADirectoryItem = async (id: string) => {
+  const { error } = await supabase.from('ia_directory_items').delete().eq('id', id);
   if (error) throw error;
 };

@@ -172,31 +172,86 @@ export const CreativeStudioModal: React.FC<CreativeStudioModalProps> = ({
   const RichTextEditor = ({ value, onChange, className, placeholder, isGeneratingAI, onGenerateAI, darkMode }: any) => {
     const editorRef = useRef<HTMLDivElement>(null);
 
-    useEffect(() => {
-      // Only update content from props if not focused to avoid cursor jumping,
-      // OR if the content is completely different (likely AI update)
-      if (editorRef.current) {
-        const currentContent = editorRef.current.innerHTML;
-        if (value !== currentContent && document.activeElement !== editorRef.current) {
-           editorRef.current.innerHTML = value || '';
-        }
-      }
-    }, [value]);
+      useEffect(() => {
+         // Only update content from props if not focused to avoid cursor jumping,
+         // OR if the content is completely different (likely AI update).
+         // Use contains(...) to detect focus when the selection is inside child text nodes.
+         if (editorRef.current) {
+            const currentContent = editorRef.current.innerHTML;
+            const isFocused = editorRef.current.contains(document.activeElement);
+            if (value !== currentContent && !isFocused) {
+                // replace content only when editor is not focused to avoid overlapping edits
+                editorRef.current.innerHTML = value || '';
+            }
+         }
+      }, [value]);
 
-    const exec = (command: string, val: string | null = null) => {
-      document.execCommand(command, false, val as any);
-      if (editorRef.current) {
-        editorRef.current.focus();
-        onChange(editorRef.current.innerHTML);
-      }
-    };
+      const debounceRef = useRef<number | null>(null);
+      const pendingChange = useRef<string | null>(null);
 
-    const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
-        const newHtml = e.currentTarget.innerHTML;
-        if (newHtml !== value) {
-            onChange(newHtml);
-        }
-    };
+      const flushChange = () => {
+         if (debounceRef.current) {
+            window.clearTimeout(debounceRef.current);
+            debounceRef.current = null;
+         }
+         const html = editorRef.current ? editorRef.current.innerHTML : '';
+         pendingChange.current = null;
+         onChange(html);
+      };
+
+      const scheduleChange = (val?: string) => {
+         if (debounceRef.current) window.clearTimeout(debounceRef.current);
+         pendingChange.current = val ?? (editorRef.current ? editorRef.current.innerHTML : '');
+         // wait 400ms of inactivity before propagating to parent to avoid re-render caret issues
+         debounceRef.current = window.setTimeout(() => {
+            debounceRef.current = null;
+            if (editorRef.current) onChange(editorRef.current.innerHTML);
+            pendingChange.current = null;
+         }, 400);
+      };
+
+      const exec = (command: string, val: string | null = null) => {
+         document.execCommand(command, false, val as any);
+         if (editorRef.current) {
+            editorRef.current.focus();
+            // schedule change to propagate after command effect
+            requestAnimationFrame(() => scheduleChange());
+         }
+      };
+
+      const composingRef = useRef(false);
+
+      const handleInput = (e: React.FormEvent<HTMLDivElement>) => {
+         if (composingRef.current) return; // don't update while IME composition is in progress
+         const newHtml = e.currentTarget.innerHTML;
+         if (newHtml !== value) {
+            // schedule change with debounce to avoid parent re-render caret loss
+            requestAnimationFrame(() => scheduleChange(newHtml));
+         }
+      };
+
+      const handleCompositionStart = () => { composingRef.current = true; };
+      const handleCompositionEnd = (e: React.CompositionEvent<HTMLDivElement>) => {
+        composingRef.current = false;
+        // commit composition result immediately
+        requestAnimationFrame(() => flushChange());
+      };
+
+      const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+         e.preventDefault();
+         const html = e.clipboardData.getData('text/html');
+         const text = e.clipboardData.getData('text/plain');
+         const insert = html || text;
+         if (insert) {
+            try {
+               document.execCommand('insertHTML', false, insert);
+            } catch (err) {
+               document.execCommand('insertText', false, text);
+            }
+            // schedule propagation
+            requestAnimationFrame(() => scheduleChange());
+         }
+      };
 
     return (
       <div className={`flex flex-col overflow-hidden border-0 ${className}`}>
@@ -246,11 +301,14 @@ export const CreativeStudioModal: React.FC<CreativeStudioModalProps> = ({
               </div>
             )}
         </div>
-        <div 
-          ref={editorRef}
-          contentEditable
-          suppressContentEditableWarning
-          onInput={handleInput}
+            <div 
+               ref={editorRef}
+               contentEditable
+               suppressContentEditableWarning
+                onInput={handleInput}
+                onPaste={handlePaste}
+                onCompositionStart={handleCompositionStart}
+                onCompositionEnd={handleCompositionEnd}
           className={`flex-1 p-6 outline-none font-medium leading-relaxed overflow-y-auto ${darkMode ? 'bg-slate-900 text-slate-200 scrollbar-thumb-slate-700 scrollbar-track-slate-800' : 'bg-white text-slate-700 scrollbar-thumb-slate-300 scrollbar-track-slate-50'} scrollbar-thin`}
           style={{ minHeight: '150px' }}
         />
@@ -262,13 +320,18 @@ export const CreativeStudioModal: React.FC<CreativeStudioModalProps> = ({
     setIsGenerating(field + (index !== undefined ? index : ''));
     try {
       
-      if (task === 'image') {
-        const prompt = `Cover design for a book titled "${formData.title}". Style: Professional, High Quality. Description: ${formData.description}`;
-        const imageData = await aiService.generateImage(prompt, 'gemini', 'gemini-2.5-flash-image');
-        
-        if (imageData) {
-           handleChange(field, imageData);
-        }
+         if (task === 'image') {
+            const prompt = `Cover design for a book titled "${formData.title}". Style: Professional, High Quality. Description: ${formData.description}`;
+            try {
+               const imageData = await aiService.generateImage(prompt, 'gemini', 'gemini-2.5-flash-image');
+               if (imageData) handleChange(field, imageData);
+            } catch (err) {
+               console.error('Image gen failed in CreativeStudioModal', err);
+               // placeholder SVG as data URI
+               const placeholder = `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='1024' height='1024'><rect width='100%' height='100%' fill='%23f3f4f6'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='%239ca3af' font-size='36'>Imagen no disponible</text></svg>`)}`;
+               handleChange(field, placeholder);
+               throw err;
+            }
       } else {
         const prompt = `Write content (formatted in HTML, allow bold, italics) for field "${field}" (Context: ${context}) for book "${formData.title}". Keep it professional.`;
         const resultText = await aiService.generateText(prompt, 'gemini', 'gemini-2.0-flash-exp'); // 'gemini-2.5-flash' -> 'gemini-2.0-flash-exp' as standardized
@@ -283,10 +346,11 @@ export const CreativeStudioModal: React.FC<CreativeStudioModalProps> = ({
           handleChange(field, text);
         }
       }
-    } catch (e) {
-      console.error("AI Error", e);
-      alert("Error generando contenido IA. Verifica tu API Key o conexión al servidor.");
-    } finally {
+      } catch (e: any) {
+         console.error("AI Error", e);
+         const msg = e?.message || String(e) || 'Error desconocido al generar contenido IA.';
+         alert(`Error generando contenido IA: ${msg}`);
+      } finally {
       setIsGenerating(null);
     }
   };
@@ -307,7 +371,7 @@ export const CreativeStudioModal: React.FC<CreativeStudioModalProps> = ({
                 </div>
              </div>
 
-             <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
+             <div className="flex-1 overflow-visible px-4 pb-4 space-y-2 scrollbar-thin scrollbar-thumb-slate-700 scrollbar-track-transparent">
                 {SECTIONS_LIST.map((s) => {
                    const isExpanded = toggledSections[s.id];
                    const hasChildren = s.id === 'structure' || s.id === 'content';

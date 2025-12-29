@@ -1,5 +1,15 @@
 
-require('dotenv').config({ path: '../.env' });
+const path = require('path');
+// Resolve .env relative to this file to avoid cwd differences when starting the server
+const envPath = path.resolve(__dirname, '../.env');
+require('dotenv').config({ path: envPath });
+// Diagnostic: report resolved path and presence (boolean) of expected env vars without printing secrets
+console.log('Loading env from', envPath);
+console.log('ENV DIAGNOSTIC:', {
+    VITE_GEMINI_API_KEY: !!process.env.VITE_GEMINI_API_KEY,
+    VITE_OPENAI_API_KEY: !!process.env.VITE_OPENAI_API_KEY,
+    VITE_SUPABASE_URL: !!process.env.VITE_SUPABASE_URL
+});
 const express = require('express');
 const cors = require('cors');
 const { GoogleGenAI } = require('@google/genai');
@@ -22,26 +32,38 @@ const handleError = (res, error) => {
 
 // 1. Text Generation
 app.post('/api/ai/text', async (req, res) => {
-    const { prompt, model, provider, systemInstruction, config } = req.body;
+    const { prompt, model, provider, systemInstruction, config, openaiKey } = req.body;
     try {
         let resultText = '';
         if (provider === 'openai') {
             const messages = [];
             if (systemInstruction) messages.push({ role: "system", content: systemInstruction });
             messages.push({ role: "user", content: prompt });
-            const response = await openai.chat.completions.create({
+            const client = openaiKey ? new OpenAI({ apiKey: openaiKey }) : openai;
+            const response = await client.chat.completions.create({
                 model: model || "gpt-4o",
                 messages,
             });
             resultText = response.choices[0].message.content;
         } else {
             const geminiModel = model || 'gemini-2.0-flash-exp';
-            const response = await googleAI.models.generateContent({
-                model: geminiModel,
-                contents: prompt,
-                config: { systemInstruction, ...config }
-            });
-            resultText = response.text();
+            try {
+                const response = await googleAI.models.generateContent({
+                    model: geminiModel,
+                    contents: prompt,
+                    config: { systemInstruction, ...config }
+                });
+                resultText = response.text();
+            } catch (geminiError) {
+                console.warn(`Gemini ${geminiModel} failed (${geminiError.message}), retrying with gemini-1.5-flash...`);
+                // Fallback to simpler model
+                const response = await googleAI.models.generateContent({
+                    model: 'gemini-1.5-flash',
+                    contents: prompt,
+                    config: { systemInstruction, ...config }
+                });
+                resultText = response.text();
+            }
         }
         res.json({ text: resultText });
     } catch (e) { handleError(res, e); }
@@ -49,7 +71,7 @@ app.post('/api/ai/text', async (req, res) => {
 
 // 2. Chat (Agents) - Added robust error handling
 app.post('/api/ai/chat', async (req, res) => {
-    const { history, message, model, provider, systemInstruction } = req.body;
+    const { history, message, model, provider, systemInstruction, openaiKey } = req.body;
     try {
         let resultText = '';
         if (provider === 'openai') {
@@ -60,7 +82,8 @@ app.post('/api/ai/chat', async (req, res) => {
                 content: msg.text 
             }));
             messages.push({ role: "user", content: message });
-            const response = await openai.chat.completions.create({
+            const client = openaiKey ? new OpenAI({ apiKey: openaiKey }) : openai;
+            const response = await client.chat.completions.create({
                  model: model || "gpt-4o",
                  messages,
             });
@@ -97,44 +120,57 @@ app.post('/api/ai/chat', async (req, res) => {
 
 // 3. Image Generation - Robust Implementation
 app.post('/api/ai/image', async (req, res) => {
-    const { prompt, model, provider, config } = req.body;
+    const { prompt, model, provider, config, openaiKey } = req.body;
     try {
         let imageData = '';
         if (provider === 'openai') {
-            const response = await openai.images.generate({
+            const client = openaiKey ? new OpenAI({ apiKey: openaiKey }) : openai;
+            const response = await client.images.generate({
                 model: model || "dall-e-3",
                 prompt: prompt, n: 1, size: "1024x1024", response_format: "b64_json"
             });
             imageData = `data:image/png;base64,${response.data[0].b64_json}`;
         } else {
-             // Default to fast Imagen model which is usually available
-            const geminiModel = model || 'imagen-4.0-fast-generate-001'; 
-            try {
-                const response = await googleAI.models.generateImages({
-                    model: geminiModel,
-                    prompt: prompt,
-                    config: {
-                        number_of_images: 1,
-                        aspect_ratio: config?.aspectRatio || '1:1',
-                        ...config
+             // Try multiple Gemini image models (prefer newer/faster) before falling back to OpenAI
+            const tryModels = model ? [model] : ['imagen-4.0-fast-generate-001', 'imagen-3.0-generate-001', 'gemini-2.5-flash-image'];
+            let geminiSuccess = false;
+            for (const m of tryModels) {
+                try {
+                    console.log(`Attempting Gemini image model: ${m}`);
+                    const response = await googleAI.models.generateImages({
+                        model: m,
+                        prompt: prompt,
+                        config: {
+                            number_of_images: 1,
+                            aspect_ratio: config?.aspectRatio || '1:1',
+                            ...config
+                        }
+                    });
+                    if (response.generatedImages?.[0]?.image) {
+                        const img = response.generatedImages[0].image;
+                        const base64Str = typeof img === 'string' ? img : Buffer.from(img).toString('base64');
+                        imageData = `data:image/png;base64,${base64Str}`;
+                        geminiSuccess = true;
+                        break;
                     }
-                });
-                if (response.generatedImages?.[0]?.image) {
-                    const img = response.generatedImages[0].image;
-                    const base64Str = typeof img === 'string' ? img : Buffer.from(img).toString('base64');
-                    imageData = `data:image/png;base64,${base64Str}`;
+                } catch (geminiErr) {
+                    console.warn(`Gemini model ${m} failed: ${geminiErr?.message || geminiErr}`);
+                    // try next model
                 }
-            } catch (geminiErr) {
-                console.error("Gemini Image Gen Failed:", geminiErr.message);
+            }
+
+                if (!geminiSuccess) {
+                console.error('All Gemini image models failed.');
                 // Fallback to OpenAI if key exists
-                if (process.env.VITE_OPENAI_API_KEY) {
+                const client = openaiKey ? new OpenAI({ apiKey: openaiKey }) : openai;
+                if (client) {
                      console.log("Falling back to OpenAI DALL-E 3...");
-                     const response = await openai.images.generate({
+                     const response = await client.images.generate({
                         model: "dall-e-3", prompt, n: 1, size: "1024x1024", response_format: "b64_json"
                      });
                      imageData = `data:image/png;base64,${response.data[0].b64_json}`;
                 } else {
-                    throw geminiErr;
+                    throw new Error('No available image generation provider succeeded');
                 }
             }
         }

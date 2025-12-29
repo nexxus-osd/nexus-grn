@@ -15,7 +15,7 @@ import {
   MessageSquare as MsgIcon, Send, PlusSquare, MinusSquare, ArrowUpRight, ArrowDownLeft,
   PanelLeftClose, PanelLeft, Moon, Sun
 } from 'lucide-react';
-import { TaskStatus, Priority, ProjectType, Project, Task, FinanceRecord, Workspace, ModuleType, DocItem, DocItemType, SubTask, AccountRecord, PaymentEntry, CustomField, Attachment, InventoryItem, AppRecord, Agent, WebsiteRecord, SoftTechProject } from './types';
+import { TaskStatus, Priority, ProjectType, Project, Task, FinanceRecord, Workspace, ModuleType, DocItem, DocItemType, SubTask, AccountRecord, PaymentEntry, CustomField, Attachment, InventoryItem, AppRecord, Agent, WebsiteRecord, SoftTechProject, IADirectoryItem } from './types';
 import { FinanceModule } from './components/FinanceModule';
 import { InventoryModule } from './components/InventoryModule';
 import { CreativeModule } from './components/CreativeModule';
@@ -31,6 +31,7 @@ import { SoftTechModule } from './components/SoftTechModule';
 import { SettingsModule } from './components/SettingsModule';
 import { Login } from './components/Login';
 import { LaboratoryModule } from './components/LaboratoryModule';
+import { IADirectoryModule } from './components/IADirectoryModule';
 
 import { WorkspaceWizard } from './components/WorkspaceWizard';
 import { NotificationContainer, NotificationItem, NotificationType } from './components/Notification';
@@ -51,6 +52,7 @@ const ALL_MODULES: { id: ModuleType; label: string; icon: any; desc: string }[] 
   { id: 'websites', label: 'Websites', icon: WebIcon, desc: 'Forja de sitios web inteligentes' },
   { id: 'ia_creative', label: 'IA Creative', icon: BrainCircuit, desc: 'Labs y Agentes Autónomos' },
   { id: 'laboratory', label: 'Laboratory', icon: FlaskConical, desc: 'Entorno de pruebas IA' },
+  { id: 'ia_directory', label: 'IA Directory', icon: Globe, desc: 'Directorio de IAs' },
   { id: 'calendar', label: 'Calendario', icon: CalendarIcon, desc: 'Planificación temporal' },
   { id: 'docs', label: 'Documentos', icon: FileText, desc: 'Base de conocimiento' },
   { id: 'analytics', label: 'Análisis', icon: BarChart3, desc: 'Métricas y KPIs' },
@@ -71,6 +73,7 @@ const MODULE_THEMES: Record<string, any> = {
   docs: { primary: 'bg-slate-700', bg: 'bg-slate-100', border: 'border-slate-300', text: 'text-slate-700', shadow: 'shadow-slate-200', hover: 'hover:bg-slate-800' },
   ia_creative: { primary: 'bg-fuchsia-600', bg: 'bg-fuchsia-50', border: 'border-fuchsia-200', text: 'text-fuchsia-600', shadow: 'shadow-fuchsia-100', hover: 'hover:bg-fuchsia-700' },
   laboratory: { primary: 'bg-indigo-600', bg: 'bg-indigo-50', border: 'border-indigo-200', text: 'text-indigo-600', shadow: 'shadow-indigo-100', hover: 'hover:bg-indigo-700' },
+  ia_directory: { primary: 'bg-teal-600', bg: 'bg-teal-50', border: 'border-teal-200', text: 'text-teal-600', shadow: 'shadow-teal-100', hover: 'hover:bg-teal-700' },
   analytics: { primary: 'bg-blue-600', bg: 'bg-blue-50', border: 'border-blue-200', text: 'text-blue-600', shadow: 'shadow-blue-100', hover: 'hover:bg-blue-700' },
   settings: { primary: 'bg-slate-600', bg: 'bg-slate-50', border: 'border-slate-200', text: 'text-slate-600', shadow: 'shadow-slate-100', hover: 'hover:bg-slate-700' },
 };
@@ -310,6 +313,7 @@ export default function App() {
   const [accounts, setAccounts] = useState<AccountRecord[]>([]);
   const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
   const [docItems, setDocItems] = useState<DocItem[]>([]);
+  const [iaDirectoryItems, setIaDirectoryItems] = useState<IADirectoryItem[]>([]);
   
   // States for Documents Module Navigation
   const [currentDocFolderId, setCurrentDocFolderId] = useState<string | null>(null);
@@ -402,6 +406,7 @@ export default function App() {
         service.fetchAgents(activeWorkspaceId).then(setAgents).catch(console.error);
         service.fetchWebsites(activeWorkspaceId).then(setWebsites).catch(console.error);
         service.fetchSoftTechProjects(activeWorkspaceId).then(setSoftTechProjects).catch(console.error);
+        service.fetchIADirectoryItems(activeWorkspaceId).then(setIaDirectoryItems).catch(console.error);
       });
     }
   }, [activeWorkspaceId]);
@@ -797,6 +802,31 @@ export default function App() {
       const newProj = await createSoftTechProject({ ...project, workspaceId: activeWorkspaceId || '', createdAt: new Date().toISOString() });
       setSoftTechProjects(prev => [...prev, newProj]);
     } catch(e) { console.error(e); }
+  };
+
+  const handleSaveIADirectoryItem = async (item: Omit<IADirectoryItem, 'id'>) => {
+    try {
+      const { createIADirectoryItem } = await import('./services/dataService');
+      const newItem = await createIADirectoryItem({ ...item, workspaceId: activeWorkspaceId || '' });
+      setIaDirectoryItems(prev => [...prev, newItem]);
+    } catch(e) { console.error(e); notify('Error al guardar IA', 'error'); } 
+  };
+
+  const handleUpdateIADirectoryItem = async (id: string, updates: Partial<IADirectoryItem>) => {
+    try {
+       const { updateIADirectoryItem } = await import('./services/dataService');
+       const updated = await updateIADirectoryItem(id, updates);
+       setIaDirectoryItems(prev => prev.map(i => i.id === id ? updated : i));
+    } catch(e) { console.error(e); notify('Error al actualizar IA', 'error'); }
+  };
+
+  const handleDeleteIADirectoryItem = async (id: string) => {
+    if(!window.confirm('¿Eliminar IA del directorio?')) return;
+    try {
+      const { deleteIADirectoryItem } = await import('./services/dataService');
+      await deleteIADirectoryItem(id);
+      setIaDirectoryItems(prev => prev.filter(i => i.id !== id));
+    } catch(e) { console.error(e); notify('Error al eliminar IA', 'error'); }
   };
 
   const handleSaveWorkspace = async (ws: Partial<Workspace>) => {
@@ -1212,6 +1242,14 @@ export default function App() {
               darkMode={isDarkMode}
             />}
             {activeTab === 'ia_creative' && <IACreativeModule agents={agents} theme={activeTheme} darkMode={isDarkMode} />}
+            {activeTab === 'ia_directory' && <IADirectoryModule 
+               items={iaDirectoryItems.filter(i => i.workspaceId === activeWorkspaceId)}
+               onAddItem={handleSaveIADirectoryItem}
+               onUpdateItem={handleUpdateIADirectoryItem}
+               onDeleteItem={handleDeleteIADirectoryItem}
+               theme={activeTheme}
+               darkMode={isDarkMode}
+            />}
             {activeTab === 'laboratory' && <LaboratoryModule theme={activeTheme} workspaceId={activeWorkspaceId || ''} darkMode={isDarkMode} />}
             {activeTab === 'calendar' && <CalendarModule projects={projects} onOpenTask={(t) => openTaskModal(t)} onAddTaskAtDate={handleAddTaskAtDate} theme={activeTheme} darkMode={isDarkMode} />}
             {activeTab === 'docs' && <DocsModule 

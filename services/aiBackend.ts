@@ -24,11 +24,13 @@ export const aiService = {
     return data.text;
   },
 
-  generateImage: async (prompt: string, provider: 'gemini'|'openai' = 'gemini', model?: string, config?: any) => {
+  generateImage: async (prompt: string, provider: 'gemini'|'openai' = 'gemini', model?: string, config?: any, openaiKey?: string) => {
+    const body: any = { prompt, provider, model, config };
+    if (openaiKey) body.openaiKey = openaiKey;
     const response = await fetch(`${API_BASE_URL}/image`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt, provider, model, config })
+        body: JSON.stringify(body)
     });
     const data = await response.json();
     if (data.error) throw new Error(data.error);

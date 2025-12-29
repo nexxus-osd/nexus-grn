@@ -40,7 +40,21 @@ export type ModuleType =
   | 'agents_squad'
   | 'soft_tech'
   | 'settings'
-  | 'laboratory';
+  | 'laboratory'
+  | 'ia_directory';
+
+export interface IADirectoryItem {
+  id: string;
+  workspaceId: string;
+  name: string;
+  url: string;
+  description: string;
+  category: string;
+  tags?: string[];
+  icon?: string;
+  isFavorite: boolean;
+  lastUsed?: string;
+}
 
 export interface Workspace {
   id: string;

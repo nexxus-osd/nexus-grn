@@ -329,12 +329,23 @@ export const CreativeModule: React.FC<CreativeModuleProps> = ({
   const [manualProjectData, setManualProjectData] = useState({
     id: undefined as string | undefined,
     title: '',
+    subtitle: '',
     description: '',
     type: ProjectType.GENERIC,
     workflow: [] as string[],
     frontCover: '',
     backCover: '',
+    // Technical Sheet
+    author: '',
+    publisher: '',
+    language: 'Español',
+    publicationDate: '',
+    isbn: '',
+    keywords: '',
+    style: '',
+    rights: '© 2025 Todos los derechos reservados.',
     rightsReserved: '© 2025 Todos los derechos reservados.',
+    
     acknowledgments: '',
     disclaimer: '',
     introduction: '',
@@ -358,18 +369,31 @@ export const CreativeModule: React.FC<CreativeModuleProps> = ({
       setManualProjectData({
         id: existingProject.id,
         title: existingProject.title,
+        subtitle: meta.subtitle || '',
         description: existingProject.description,
         type: existingProject.type,
         workflow: submodule ? [...submodule.workflow] : [],
         frontCover: meta.frontCover || '',
         backCover: meta.backCover || '',
+        
+        // Technical Sheet Mapping
+        author: meta.author || '',
+        publisher: meta.publisher || '',
+        language: meta.language || 'Español',
+        publicationDate: meta.publicationDate || '',
+        isbn: meta.isbn || '',
+        keywords: meta.keywords || '',
+        style: meta.style || '',
+        rights: meta.rights || meta.rightsReserved || '© 2025 Todos los derechos reservados.',
         rightsReserved: meta.rightsReserved || '© 2025 Todos los derechos reservados.',
+        
         acknowledgments: meta.acknowledgments || '',
         disclaimer: meta.disclaimer || '',
         introduction: meta.introduction || '',
         chapters: meta.chapters || [{ title: 'Capítulo 1', content: '' }],
         epilogue: meta.epilogue || '',
-        conclusion: '',
+        conclusion: meta.conclusion || '',
+        
         // Illustrated Book specific
         purpose: meta.purpose || 'Entretenimiento',
         audience: meta.audience || 'Niños',
@@ -397,18 +421,31 @@ export const CreativeModule: React.FC<CreativeModuleProps> = ({
       setManualProjectData({
         id: undefined,
         title: '',
+        subtitle: '',
         description: '',
         type: type,
         workflow: submodule ? [...submodule.workflow] : [],
         frontCover: '',
         backCover: '',
+        
+        // Defaults
+        author: '',
+        publisher: '',
+        language: 'Español',
+        publicationDate: '',
+        isbn: '',
+        keywords: '',
+        style: '',
+        rights: '© 2025 Todos los derechos reservados.',
         rightsReserved: '© 2025 Todos los derechos reservados.',
+
         acknowledgments: '',
         disclaimer: '',
         introduction: '',
         chapters: [{ title: 'Capítulo 1', content: '' }],
         epilogue: '',
         conclusion: '',
+        
         // Illustrated Book specific
         purpose: 'Entretenimiento',
         audience: 'Niños',
@@ -641,6 +678,7 @@ export const CreativeModule: React.FC<CreativeModuleProps> = ({
            </div>
         </div>
       )}
+
 
       {/* studio modal rendering */}
       <CreativeStudioModal 
